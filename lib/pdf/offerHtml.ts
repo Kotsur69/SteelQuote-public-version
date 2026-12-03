@@ -1,0 +1,351 @@
+// Offer PDF template: pure HTML from offer data, shared by every renderer (lib/pdf/renderPdf.ts).
+import fs from 'fs';
+import path from 'path';
+import { offerGrandTotalCeil, type Currency } from '@/lib/currency';
+import type { Language } from '@/lib/translations';
+import { PDF_LABELS, PDF_DATE_LOCALE, OWS_URL, ORDER_ONLINE_URL, ORDER_ONLINE_LABEL, SELLER_COMPANY_NAME, SELLER_ADDRESS, type PdfLabels } from '@/lib/pdfLabels';
+import { formatPricePeriod } from '@/lib/quarterUtils';
+import { fixedGrouped, tonDecimals } from '@/lib/numberFormat';
+import { fullGradeName, isCoatingInGradeName } from '@/lib/gradeName';
+import type { OfferTermKeys } from '@/lib/offerTerms';
+
+// Wszystkie pola ponizej (nazwa oferty, dane klienta, gatunek stali) to wolny
+// tekst od uzytkownika i trafiaja do HTML renderowanego w headless Chromium.
+// Bez escapowania ktos wpisujac np. "<img src=x onerror=...>" w polu Firma
+// dostalby wykonanie JS w rendererze. Escapuj KAZDA wartosc user-input przed
+// wstawieniem do HTML.
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export interface OrderItem {
+  id: string;
+  steelType: string;
+  grade: string;
+  thickness: number;
+  width: number;
+  length: number;
+  isCoil: boolean;
+  coating: string;
+  notes?: string[];
+  quantity: number;
+  pricePerTon: number;
+  totalValue: number;
+  results: { sumaHuta: number; sumaSSC: number; cenaKoncowa: number };
+}
+
+// Lokalna kopia kształtu z lib/pdfGenerator.ts. Trasa generowania PDF-a jest
+// świadomie samodzielna (renderuje HTML po stronie serwera), ale POLA MUSZĄ
+// nadążać za tamtym typem — inaczej nowe dane cicho wypadają z oferty klienta.
+export interface ClientInfo {
+  firstName: string;
+  lastName: string;
+  company: string;
+  address: string;
+  nip: string;
+  sapId: string;
+  phone: string;
+  email: string;
+}
+
+// Brand assets for the offer PDF (colour logo top-right, Inter, steel-blue palette).
+// Embedded as data URIs because the renderer may not fetch anything: the local Chromium runs
+// with network access blocked.
+function readAsDataUri(relPath: string, mime: string): string {
+  try {
+    const buffer = fs.readFileSync(path.join(process.cwd(), 'public', relPath));
+    return `data:${mime};base64,${buffer.toString('base64')}`;
+  } catch (error) {
+    console.error(`PDF asset missing: ${relPath}`, error);
+    return '';
+  }
+}
+
+function brandFontFaces(): string {
+  return ([['Inter-Regular.woff2', 400], ['Inter-SemiBold.woff2', 600]] as const)
+    .map(([file, weight]) => {
+      const uri = readAsDataUri(`brand/fonts/${file}`, 'font/woff2');
+      return uri ? `@font-face{font-family:Inter;src:url(${uri}) format('woff2');font-weight:${weight}}` : '';
+    })
+    .join('');
+}
+
+// Steel type badges in the steel-blue palette, white text at >= 4.5:1. Unknown types fall back
+// to the muted grey.
+const TYPE_COLORS: Record<string, string> = {
+  HRS: '#1F3A56', CR: '#1F5F8B', HDG: '#2A6F7C', PICKLED: '#56677A', TEARDROP: '#414141', ZM: '#767676',
+};
+
+// Uwagi as running text: "Key: value" notes become a muted key + bold value, joined by dots.
+function notesFlowHtml(notes: string[]): string {
+  const parts = notes.map((note) => {
+    const sep = note.indexOf(': ');
+    if (sep === -1) return `<b>${escapeHtml(note)}</b>`;
+    return `<span class="k">${escapeHtml(note.slice(0, sep))}:</span>&nbsp;<b>${escapeHtml(note.slice(sep + 2))}</b>`;
+  });
+  return `<div class="nf">${parts.map((p) => `<span class="nfi">${p}</span>`).join(' ')}</div>`;
+}
+
+/** Offer-level inputs of the sales terms block. Missing values leave their line out. */
+export interface PdfTermsInput {
+  validFrom?: string;
+  validTo?: string;
+  paymentTermDays?: number;
+  quoteValidityHours?: number;
+  offerTerms: OfferTermKeys;
+}
+
+const linkHtml = (url: string, text: string) => `<a href="${escapeHtml(url)}">${escapeHtml(text)}</a>`;
+
+function paymentLine(L: PdfLabels, days: number | undefined): string {
+  if (days === undefined) return L.paymentNote;
+  return days === 0 ? L.paymentPrepaymentNote : L.paymentTermDaysNote(days);
+}
+
+// Sales terms in the order of the text from sales: "Warunki" list, "Pozostałe warunki" (OWS),
+// then the online ordering line. Every interpolated value is escaped; links are built here.
+function termsHtml(L: PdfLabels, language: Language, terms: PdfTermsInput): string {
+  const { incoterm, destAddress } = terms.offerTerms;
+  const lines = [
+    L.invoiceNote,
+    terms.quoteValidityHours !== undefined ? L.quoteValidityNote(terms.quoteValidityHours) : '',
+    terms.validFrom && terms.validTo
+      ? L.priceValidityNote(formatPricePeriod(terms.validFrom, terms.validTo, PDF_DATE_LOCALE[language]))
+      : '',
+    incoterm ? L.deliveryTermsNote(incoterm, destAddress ?? '') : '',
+    paymentLine(L, terms.paymentTermDays),
+    L.minQuantityNote,
+    L.toleranceNote,
+    L.orderDetailsNote,
+  ].filter(Boolean);
+
+  const owsLink = linkHtml(OWS_URL, OWS_URL);
+  const otherTerms = [...L.otherTerms.map(escapeHtml), L.personalDataNote(owsLink)];
+  return `
+    <div class="fs">
+      <div class="ibt">${L.termsTitle}</div>
+      <ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>
+    </div>
+    <div class="fs">
+      <div class="ibt">${L.otherTermsTitle}</div>
+      <p>${L.owsIntro(owsLink)}</p>
+      <p>${escapeHtml(L.owsAcceptance)}</p>
+      <ol>${otherTerms.map((term) => `<li>${term}</li>`).join('')}</ol>
+    </div>
+    <div class="fs">
+      <div class="ibt">${L.orderOnlineTitle}</div>
+      <p>${L.orderOnlineNote(`<b>${linkHtml(ORDER_ONLINE_URL, ORDER_ONLINE_LABEL)}</b>`)}</p>
+    </div>`;
+}
+
+// Offer PDF layout: portrait, dense, dark table header, gradient rule under the header. The offer name is internal (salespeople use
+// it to find the offer), so the client-facing PDF never prints it.
+export function buildOfferHtml(
+  items: OrderItem[],
+  client: ClientInfo,
+  offerDate: string,
+  userName: string,
+  offerNumber: string | null,
+  currency: Currency,
+  eurPlnRate: number,
+  language: Language,
+  terms: PdfTermsInput
+): string {
+  const logo = readAsDataUri('brand/logo-color.svg', 'image/svg+xml');
+  const L = PDF_LABELS[language];
+
+  // Kwoty w pozycjach są zawsze w EUR (tak liczy kalkulator). Do PDF przeliczamy je
+  // kursem PRZYSŁANYM W ŻĄDANIU — to kurs zamrożony w ofercie, nie bieżący z bazy.
+  // Dzięki temu PDF wygenerowany po zmianie kursu przez admina pokazuje te same kwoty,
+  // które klient widział przy wysyłce oferty.
+  const isPln = currency === 'PLN';
+  const fx = isPln ? eurPlnRate : 1;
+  const unit = isPln ? 'zł' : '€';
+
+  // Thousands grouping in the PDF uses the ASCII &nbsp; entity: the HTML -> PDF service is
+  // external, so stay with a glyph every renderer and font is guaranteed to have.
+  const num = (value: number, decimals: number) => fixedGrouped(value, decimals, '&nbsp;');
+  const ceilNum = (value: number) => num(Math.ceil(value), 0);
+
+  const totalTons = items.reduce((s, i) => s + i.quantity, 0);
+  // Same function as the {totalValue} e-mail placeholder, so the e-mail quotes this exact amount.
+  const totalValueCeil = offerGrandTotalCeil(items, eurPlnRate, currency);
+
+  const rows = items.map((item, idx) => {
+    const dims = `${item.thickness} × ${item.width}${!item.isCoil ? ` × ${item.length}` : ''}`;
+    const typeColor = TYPE_COLORS[item.steelType] ?? '#5F6B7A';
+    // HDG writes the coating into the grade name (DX51D+Z275); repeating it after the
+    // dimensions would only duplicate it.
+    const gradeName = fullGradeName(item.steelType, item.grade, item.coating);
+    const dimsCoating = item.coating && !isCoatingInGradeName(item.steelType, item.grade, item.coating)
+      ? ' / ' + escapeHtml(item.coating)
+      : '';
+    return `
+      <tr>
+        <td class="c g">${idx + 1}</td>
+        <td>
+          <div class="g">${escapeHtml(gradeName)}</div>
+          <div class="ds">${escapeHtml(dims)}${dimsCoating}${item.isCoil ? ' ' + L.coilSuffix : ''}</div>
+        </td>
+        <td class="c"><span class="tb" style="background:${typeColor}">${escapeHtml(item.steelType)}</span></td>
+        <td class="r n">${item.thickness.toFixed(2)}</td>
+        <td class="r n">${item.width.toFixed(0)}</td>
+        <td class="r n">${item.isCoil ? '-' : item.length.toFixed(0)}</td>
+        <td class="r n">${num(item.quantity, tonDecimals(item.quantity))}</td>
+        <td class="r n g">${ceilNum(item.pricePerTon * fx)}</td>
+        <td class="r n">${ceilNum(item.pricePerTon * item.quantity * fx)}</td>
+        <td class="nt">${notesFlowHtml(item.notes ?? [])}</td>
+      </tr>`;
+  }).join('');
+
+  // Wspólny <colgroup> dla tabeli pozycji i tabeli podsumowania — muszą mieć
+  // identyczne szerokości kolumn, żeby "RAZEM" wizualnie wyrównywało się z
+  // kolumnami powyżej mimo że to teraz DWIE osobne tabele (patrz niżej, dlaczego).
+  const colgroup = `<colgroup>
+    <col style="width:22px"><col style="width:94px"><col style="width:52px"><col style="width:52px"><col style="width:48px">
+    <col style="width:42px"><col style="width:46px"><col style="width:62px"><col style="width:66px"><col>
+  </colgroup>`;
+
+  const infoRow = (label: string, value: string) => `<div class="ir"><span class="l">${label}</span><span class="v">${value}</span></div>`;
+  const clientRows = [
+    client.company ? infoRow(L.companyLabel, escapeHtml(client.company)) : '',
+    (client.firstName || client.lastName) ? infoRow(L.personLabel, `${escapeHtml(client.firstName)} ${escapeHtml(client.lastName)}`) : '',
+    client.address ? infoRow(L.addressLabel, escapeHtml(client.address)) : '',
+    client.nip ? infoRow(L.taxIdLabel, escapeHtml(client.nip)) : '',
+    client.sapId ? infoRow(L.sapIdLabel, escapeHtml(client.sapId)) : '',
+    client.phone ? infoRow(L.phoneLabel, escapeHtml(client.phone)) : '',
+    client.email ? infoRow(L.emailLabel, escapeHtml(client.email)) : '',
+  ].join('');
+  const summaryRows = [
+    infoRow(L.itemsLabel, String(items.length)),
+    infoRow(L.totalTonsLabel, `<span class="n">${num(totalTons, tonDecimals(totalTons))} t</span>`),
+    infoRow(L.valueLabel, `<span class="hlv n">${num(totalValueCeil, 0)} ${unit}</span>`),
+    infoRow(L.typesLabel, escapeHtml([...new Set(items.map(i => i.steelType))].join(', '))),
+  ].join('');
+
+  return `<!DOCTYPE html>
+<html lang="${language}">
+<head>
+<meta charset="UTF-8">
+<style>
+  ${brandFontFaces()}
+  :root { --ink:#1A2230; --mut:#5F6B7A; --line:#E1E6EC; --soft:#F2F5F8; --or:#1F5F8B;
+    --grad:linear-gradient(90deg,#1F3A56 0%,#1F5F8B 55%,#2F6F98 100%); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @page { size: A4 portrait; margin: 10mm 10mm 12mm 10mm; }
+  body { font-family: Inter, Arial, sans-serif; color: var(--ink); font-size: 8.5pt; line-height: 1.35; }
+  .g { font-weight: 600; } .c { text-align: center; } .r { text-align: right; }
+  .n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hd { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; margin-bottom: 8px; position: relative; }
+  .hd:after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--grad); border-radius: 2px; }
+  .brand { text-align: right; } .brand .logo { height: 68px; display: block; margin-left: auto; }
+  .meta .co { font-size: 8.5pt; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
+  .meta .title { font-size: 16pt; font-weight: 600; line-height: 1.15; }
+  .mr { font-size: 7.8pt; color: var(--mut); margin-top: 1px; } .mr b { color: var(--ink); font-weight: 600; }
+  .info { display: flex; gap: 10px; margin-bottom: 8px; }
+  .ib { flex: 1; background: var(--soft); border-radius: 6px; padding: 6px 10px; }
+  .ib:first-child { flex: 1.7; } .ib:first-child .rows { columns: 2; column-gap: 12px; }
+  .ibt { font-size: 6.8pt; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; color: var(--or); margin-bottom: 4px; }
+  .ir { font-size: 7.8pt; margin-bottom: 1px; display: flex; break-inside: avoid; }
+  .ir .l { color: var(--mut); width: 56px; flex: none; } .ir .v { font-weight: 600; }
+  .hlv { color: var(--or); font-size: 9.5pt; }
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+  th { font-size: 6.4pt; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; padding: 5px 4px; text-align: left; line-height: 1.2; background: var(--ink); color: #fff; white-space: nowrap; }
+  th.r { text-align: right; } th.c { text-align: center; }
+  thead th:first-child { border-radius: 5px 0 0 0; } thead th:last-child { border-radius: 0 5px 0 0; }
+  .it td { padding: 4px 4px; vertical-align: top; border-bottom: 1px solid var(--line); }
+  .it tr { break-inside: avoid; page-break-inside: avoid; }
+  .ds { font-size: 7.2pt; color: var(--mut); }
+  .tb { display: inline-block; padding: 1px 5px; border-radius: 3px; color: #fff; font-size: 6.6pt; font-weight: 600; letter-spacing: .3px; white-space: nowrap; }
+  .nt { font-size: 6.8pt; line-height: 1.35; color: var(--mut); }
+  .nf b { color: var(--ink); font-weight: 600; white-space: normal; } .nfi { white-space: nowrap; } .nfi:not(:last-child):after { content: ' ·'; color: #C3CBD4; }
+  .tot { break-inside: avoid; page-break-inside: avoid; border-collapse: separate; border-spacing: 0; }
+  .tot td { padding: 6px 4px; font-weight: 600; white-space: nowrap; background: var(--soft); }
+  .tot td:first-child { border-radius: 0 0 0 5px; } .tot td:last-child { border-radius: 0 0 5px 0; }
+  .tl { font-size: 7pt; letter-spacing: 1px; text-transform: uppercase; }
+  .bt { display: inline-block; padding: 2px 9px; border-radius: 3px; background: var(--or); color: #fff; font-size: 9.5pt; }
+  .ft { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 7.4pt; color: var(--mut); line-height: 1.5; }
+  .fs { margin-bottom: 7px; break-inside: avoid; page-break-inside: avoid; }
+  .ft ul { list-style: none; }
+  .ft ul li { break-inside: avoid; }
+  .ft ol { padding-left: 14px; } .ft p { margin-bottom: 2px; }
+  .ft a { color: var(--ink); text-decoration: underline; }
+  .sg { display: flex; justify-content: flex-end; gap: 22px; align-items: flex-end; break-inside: avoid; page-break-inside: avoid; }
+  .sg > div { width: 150px; text-align: center; }
+  .sn { font-weight: 600; font-size: 8pt; }
+  .sl { border-top: 1px solid #B3BCC7; margin-top: 28px; padding-top: 3px; font-size: 7.2pt; color: var(--mut); }
+</style>
+</head>
+<body>
+  <div class="hd">
+    <div class="meta">
+      <div class="co">${escapeHtml(SELLER_COMPANY_NAME)}</div>
+      <div class="mr">${escapeHtml(SELLER_ADDRESS)}</div>
+      <div class="title">${L.defaultOfferTitle}</div>
+      ${offerNumber ? `<div class="mr">${L.offerNumberLabel} <b>${escapeHtml(offerNumber)}</b></div>` : ''}
+      <div class="mr">${L.dateLabel} <b>${escapeHtml(offerDate)}</b></div>
+      <div class="mr">${L.preparedByLabel} <b>${escapeHtml(userName) || '-'}</b></div>
+    </div>
+    <div class="brand">
+      ${logo ? `<img class="logo" src="${logo}" alt="SteelQuote logo">` : '<div class="title">SteelQuote</div>'}
+    </div>
+  </div>
+
+  <div class="info">
+    <div class="ib"><div class="ibt">${L.recipientTitle}</div><div class="rows">${clientRows}</div></div>
+    <div class="ib"><div class="ibt">${L.summaryTitle}</div><div class="rows">${summaryRows}</div></div>
+  </div>
+
+  <table class="it">
+    ${colgroup}
+    <thead>
+      <tr>
+        <th class="c">${L.colNo}</th>
+        <th>${L.colDesc}</th>
+        <th class="c">${L.colType}</th>
+        <th class="r">${L.colThickness}</th>
+        <th class="r">${L.colWidth}</th>
+        <th class="r">${L.colLength}</th>
+        <th class="r">${L.colQty}</th>
+        <th class="r">${L.colPrice} ${unit}/t</th>
+        <th class="r">${L.colValue} ${unit}</th>
+        <th>${L.colNotes}</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows}
+    </tbody>
+  </table>
+  <!-- Podsumowanie jako OSOBNA tabela (nie <tfoot> tej samej tabeli) — silnik
+       druku Chrome powtarza <thead>/<tfoot> na KAŻDEJ stronie, na którą tabela
+       się rozleje. Jako osobny element idzie w flow strony jednorazowo, tuż po
+       ostatnim wierszu pozycji, niezależnie od tego ile stron zajęły pozycje. -->
+  <table class="tot">
+    ${colgroup}
+    <tbody>
+      <tr>
+        <td colspan="6" class="r tl">${L.totalRowLabel}</td>
+        <td class="r n">${num(totalTons, tonDecimals(totalTons))} t</td>
+        <td></td>
+        <td class="r"><span class="bt n">${num(totalValueCeil, 0)} ${unit}</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="ft">
+    ${termsHtml(L, language, terms)}
+    <div class="sg">
+      <div><div class="sn">${escapeHtml(userName)}</div><div class="sl">${L.signPreparedBy}</div></div>
+      <div><div class="sn">&nbsp;</div><div class="sl">${L.signClientAcceptance}</div></div>
+    </div>
+  </div>
+</body>
+</html>`;
+}

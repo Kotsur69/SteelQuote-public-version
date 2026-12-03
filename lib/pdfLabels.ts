@@ -1,0 +1,330 @@
+// Etykiety statycznego szablonu PDF (lib/pdf/offerHtml.ts) w każdym
+// wspieranym języku UI. Osobne od lib/translations.ts (interfejs Translations UI),
+// bo PDF renderuje się po stronie serwera z surowego HTML-a, nie przez komponenty React.
+
+import type { Language } from './translations';
+import { INCOTERM_LABELS, isTransportFreeIncoterm, type Incoterm } from './calculatorData';
+import { formatValidityPeriod } from './quoteValidity';
+
+// Sales terms ("Warunki" / general terms block). The general terms below are generic demo
+// placeholders, not a real company's terms of sale. Functions taking `link` receive ready,
+// already-escaped <a> HTML from the template - the label text itself is static.
+export interface PdfLabels {
+  defaultOfferTitle: string;
+  // Saved offers only ("offer_30.2"); the client quotes it when ordering (terms, point 2).
+  offerNumberLabel: string;
+  dateLabel: string;
+  preparedByLabel: string;
+  recipientTitle: string;
+  companyLabel: string;
+  personLabel: string;
+  addressLabel: string;
+  taxIdLabel: string;
+  sapIdLabel: string;
+  phoneLabel: string;
+  emailLabel: string;
+  summaryTitle: string;
+  itemsLabel: string;
+  totalTonsLabel: string;
+  valueLabel: string;
+  typesLabel: string;
+  colNo: string;
+  colDesc: string;
+  colType: string;
+  colThickness: string;
+  colWidth: string;
+  colLength: string;
+  colQty: string;
+  colPrice: string;
+  colValue: string;
+  colNotes: string;
+  coilSuffix: string;
+  totalRowLabel: string;
+  termsTitle: string;
+  invoiceNote: string;
+  // Dominant SSC packaging of the offer, as its description (S01 -> "Kantówki"), not the code.
+  packagingNote: (description: string) => string;
+  // "Ważność oferty": quote validity picked per offer in days (1/2/5...), stored as hours
+  // (lib/quoteValidity.ts). Legacy offers without the field fall back to payment days x 24.
+  quoteValidityNote: (hours: number) => string;
+  // The same validity text without its label ("2 dni od daty wystawienia") - the {validUntil}
+  // placeholder of the send e-mail (lib/emailTemplate.ts). Must stay the tail of quoteValidityNote.
+  quoteValidityPeriod: (hours: number) => string;
+  // "Cena obowiązuje przy dostawach w": delivery period picked in the calculator, already
+  // formatted by formatPricePeriod ("Q4 2026" / "Listopad 2026" / "09.11.2026 – 15.12.2026").
+  priceValidityNote: (period: string) => string;
+  // Dominant delivery term of the offer; a delivered term adds the offer's delivery address,
+  // FCA and FCA Kraków add a note that the client collects.
+  deliveryTermsNote: (term: Incoterm, place: string) => string;
+  // Payment term in days from the client's settings. 0 days = prepayment; none = individual.
+  paymentTermDaysNote: (days: number) => string;
+  paymentPrepaymentNote: string;
+  paymentNote: string;
+  minQuantityNote: string;
+  toleranceNote: string;
+  // Dominant certificate of the offer, e.g. "3.1 EN 10204".
+  certificateNote: (certificate: string) => string;
+  orderDetailsNote: string;
+  otherTermsTitle: string;
+  owsIntro: (link: string) => string;
+  owsAcceptance: string;
+  otherTerms: readonly string[];
+  personalDataNote: (link: string) => string;
+  orderOnlineTitle: string;
+  orderOnlineNote: (link: string) => string;
+  signPreparedBy: string;
+  signClientAcceptance: string;
+}
+
+// Locale dla Date.toLocaleDateString — używany zarówno przez klienta (serverPdf.ts,
+// przy formatowaniu daty oferty przed wysłaniem) jak i serwer (fallback gdy data
+// nie przyszła w żądaniu).
+export const PDF_DATE_LOCALE: Record<Language, string> = {
+  pl: 'pl-PL',
+  en: 'en-GB',
+  cs: 'cs-CZ',
+  de: 'de-DE',
+};
+
+// Seller shown in the PDF header. Fictional demo company: replace with your own details.
+export const SELLER_COMPANY_NAME = 'Demo Steel Distribution Sp. z o.o.';
+export const SELLER_ADDRESS = 'ul. Przykładowa 1, 00-001 Warszawa';
+
+// The same pages for every PDF language. Placeholders: point them at your own site.
+export const OWS_URL = 'https://example.com/terms';
+export const ORDER_ONLINE_URL = 'https://shop.example.com';
+export const ORDER_ONLINE_LABEL = 'shop.example.com';
+
+const deliveryTermsLine = (prefix: string, pickupNote: string, term: Incoterm, place: string) =>
+  `${prefix}: ${INCOTERM_LABELS[term]}${isTransportFreeIncoterm(term) ? ` (${pickupNote})` : ''}${place ? `, ${place}` : ''}`;
+
+export const PDF_LABELS: Record<Language, PdfLabels> = {
+  pl: {
+    defaultOfferTitle: 'Oferta',
+    offerNumberLabel: 'Nr oferty: ',
+    dateLabel: 'Data: ',
+    preparedByLabel: 'Sporządził: ',
+    recipientTitle: 'Odbiorca',
+    companyLabel: 'Firma:',
+    personLabel: 'Osoba:',
+    addressLabel: 'Adres:',
+    taxIdLabel: 'NIP:',
+    sapIdLabel: 'SAP ID:',
+    phoneLabel: 'Telefon:',
+    emailLabel: 'Email:',
+    summaryTitle: 'Podsumowanie',
+    itemsLabel: 'Pozycji:',
+    totalTonsLabel: 'Łącznie t:',
+    valueLabel: 'Wartość:',
+    typesLabel: 'Typy:',
+    colNo: 'Nr',
+    colDesc: 'Gatunek / Opis',
+    colType: 'Typ',
+    colThickness: 'Grub. mm',
+    colWidth: 'Szer. mm',
+    colLength: 'Dł. mm',
+    colQty: 'Ilość t',
+    colPrice: 'Cena',
+    colValue: 'Wartość',
+    colNotes: 'Uwagi',
+    coilSuffix: '(KRĄG)',
+    totalRowLabel: 'RAZEM:',
+    termsTitle: 'Warunki',
+    invoiceNote: 'Faktura wystawiana wg wagi brutto',
+    packagingNote: (description) => `Pakowanie: ${description}`,
+    quoteValidityPeriod: (hours) => `${formatValidityPeriod(hours, 'pl')} od daty wystawienia`,
+    quoteValidityNote: (hours) => `Ważność oferty: ${formatValidityPeriod(hours, 'pl')} od daty wystawienia`,
+    priceValidityNote: (period) => `Cena obowiązuje przy dostawach w: ${period}`,
+    deliveryTermsNote: (term, place) => deliveryTermsLine('Warunki dostawy', 'odbiór własny', term, place),
+    paymentTermDaysNote: (days) => `Warunki płatności: ${days} dni od dnia wystawienia faktury`,
+    paymentPrepaymentNote: 'Warunki płatności: przedpłata',
+    paymentNote: 'Warunki płatności: wg ustaleń indywidualnych',
+    minQuantityNote: 'Minimalna wielkość zamówienia: 3 tony na pozycję lub wg odrębnych ustaleń',
+    toleranceNote: 'Tolerancja wykonania zamówień +/- 10%',
+    certificateNote: (certificate) => `Atest: ${certificate}`,
+    orderDetailsNote: 'Dokładne ilości, terminy i warunki realizacji zamówienia na podstawie dodatkowych ustaleń',
+    otherTermsTitle: 'Pozostałe warunki',
+    owsIntro: (link) => `Integralną część oferty stanowią Ogólne Warunki Sprzedaży (OWS) dostępne na stronie ${link}`,
+    owsAcceptance:
+      'Klient oświadcza, że zapoznał się z OWS. Złożenie zamówienia oznacza ich akceptację.',
+    otherTerms: [
+      'To jest oferta demonstracyjna. Warunki handlowe są przykładowe i nie stanowią wiążącej oferty handlowej; zamówienie wymaga potwierdzenia ceny, dostępności i terminu realizacji.',
+    ],
+    personalDataNote: (link) => `Zasady przetwarzania danych osobowych znajdują się na stronie ${link}`,
+    orderOnlineTitle: 'Zamawiaj online 24/7',
+    orderOnlineNote: (link) => `Sprawdź naszą pełną ofertę i zyskaj czas dzięki szybkim zamówieniom na ${link}`,
+    signPreparedBy: 'Sporządził',
+    signClientAcceptance: 'Akceptacja klienta',
+  },
+  en: {
+    defaultOfferTitle: 'Price Offer',
+    offerNumberLabel: 'Offer no.: ',
+    dateLabel: 'Date: ',
+    preparedByLabel: 'Prepared by: ',
+    recipientTitle: 'Recipient',
+    companyLabel: 'Company:',
+    personLabel: 'Contact:',
+    addressLabel: 'Address:',
+    taxIdLabel: 'Tax ID:',
+    sapIdLabel: 'SAP ID:',
+    phoneLabel: 'Phone:',
+    emailLabel: 'Email:',
+    summaryTitle: 'Summary',
+    itemsLabel: 'Items:',
+    totalTonsLabel: 'Total t:',
+    valueLabel: 'Value:',
+    typesLabel: 'Types:',
+    colNo: 'No.',
+    colDesc: 'Grade / Description',
+    colType: 'Type',
+    colThickness: 'Thick. mm',
+    colWidth: 'Width mm',
+    colLength: 'Length mm',
+    colQty: 'Qty t',
+    colPrice: 'Price',
+    colValue: 'Value',
+    colNotes: 'Notes',
+    coilSuffix: '(COIL)',
+    totalRowLabel: 'TOTAL:',
+    termsTitle: 'Terms',
+    invoiceNote: 'Invoice issued based on gross weight',
+    packagingNote: (description) => `Packaging: ${description}`,
+    quoteValidityPeriod: (hours) => `${formatValidityPeriod(hours, 'en')} from the issue date`,
+    quoteValidityNote: (hours) => `Offer validity: ${formatValidityPeriod(hours, 'en')} from the issue date`,
+    priceValidityNote: (period) => `Price valid for deliveries in: ${period}`,
+    deliveryTermsNote: (term, place) => deliveryTermsLine('Delivery terms', 'own collection', term, place),
+    paymentTermDaysNote: (days) => `Payment terms: ${days} days from the invoice issue date`,
+    paymentPrepaymentNote: 'Payment terms: prepayment',
+    paymentNote: 'Payment terms: as individually agreed',
+    minQuantityNote: 'Minimum order quantity: 3 tonnes per item or as separately agreed',
+    toleranceNote: 'Order fulfilment tolerance +/- 10%',
+    certificateNote: (certificate) => `Inspection certificate: ${certificate}`,
+    orderDetailsNote: 'Exact quantities, dates and terms of order fulfilment subject to further agreement',
+    otherTermsTitle: 'Other terms',
+    owsIntro: (link) => `The General Terms and Conditions of Sale (GTCS), available at ${link}, form an integral part of this offer`,
+    owsAcceptance:
+      'By placing an order the Client confirms having read and accepted the GTCS.',
+    otherTerms: [
+      'This is a demonstration offer. The commercial terms are placeholders and do not constitute a binding offer; an order requires confirmation of price, availability and delivery date.',
+    ],
+    personalDataNote: (link) => `The rules for processing personal data are available at ${link}`,
+    orderOnlineTitle: 'Order online 24/7',
+    orderOnlineNote: (link) => `Browse our full range and save time with fast ordering at ${link}`,
+    signPreparedBy: 'Prepared by',
+    signClientAcceptance: 'Client acceptance',
+  },
+  cs: {
+    defaultOfferTitle: 'Cenová nabídka',
+    offerNumberLabel: 'Číslo nabídky: ',
+    dateLabel: 'Datum: ',
+    preparedByLabel: 'Vypracoval: ',
+    recipientTitle: 'Odběratel',
+    companyLabel: 'Firma:',
+    personLabel: 'Kontakt:',
+    addressLabel: 'Adresa:',
+    taxIdLabel: 'DIČ:',
+    sapIdLabel: 'SAP ID:',
+    phoneLabel: 'Telefon:',
+    emailLabel: 'Email:',
+    summaryTitle: 'Souhrn',
+    itemsLabel: 'Položky:',
+    totalTonsLabel: 'Celkem t:',
+    valueLabel: 'Hodnota:',
+    typesLabel: 'Typy:',
+    colNo: 'Č.',
+    colDesc: 'Jakost / Popis',
+    colType: 'Typ',
+    colThickness: 'Tl. mm',
+    colWidth: 'Šířka mm',
+    colLength: 'Délka mm',
+    colQty: 'Množ. t',
+    colPrice: 'Cena',
+    colValue: 'Hodnota',
+    colNotes: 'Poznámky',
+    coilSuffix: '(SVITEK)',
+    totalRowLabel: 'CELKEM:',
+    termsTitle: 'Podmínky',
+    invoiceNote: 'Faktura vystavena na základě hrubé hmotnosti',
+    packagingNote: (description) => `Balení: ${description}`,
+    quoteValidityPeriod: (hours) => `${formatValidityPeriod(hours, 'cs')} od data vystavení`,
+    quoteValidityNote: (hours) => `Platnost nabídky: ${formatValidityPeriod(hours, 'cs')} od data vystavení`,
+    priceValidityNote: (period) => `Cena platí pro dodávky v: ${period}`,
+    deliveryTermsNote: (term, place) => deliveryTermsLine('Dodací podmínky', 'vlastní odběr', term, place),
+    paymentTermDaysNote: (days) => `Platební podmínky: ${days} dní ode dne vystavení faktury`,
+    paymentPrepaymentNote: 'Platební podmínky: platba předem',
+    paymentNote: 'Platební podmínky: dle individuální dohody',
+    minQuantityNote: 'Minimální velikost objednávky: 3 tuny na položku nebo dle samostatné dohody',
+    toleranceNote: 'Tolerance plnění objednávek +/- 10 %',
+    certificateNote: (certificate) => `Inspekční certifikát: ${certificate}`,
+    orderDetailsNote: 'Přesná množství, termíny a podmínky plnění objednávky na základě dodatečné dohody',
+    otherTermsTitle: 'Ostatní podmínky',
+    owsIntro: (link) => `Nedílnou součástí nabídky jsou Všeobecné prodejní podmínky (VPP) dostupné na stránce ${link}`,
+    owsAcceptance:
+      'Zadáním objednávky Klient potvrzuje, že se seznámil s VPP a přijímá je.',
+    otherTerms: [
+      'Toto je demonstrační nabídka. Obchodní podmínky jsou pouze vzorové a nepředstavují závaznou nabídku; objednávka vyžaduje potvrzení ceny, dostupnosti a termínu dodání.',
+    ],
+    personalDataNote: (link) => `Zásady zpracování osobních údajů jsou k dispozici na stránce ${link}`,
+    orderOnlineTitle: 'Objednávejte online 24/7',
+    orderOnlineNote: (link) => `Prohlédněte si naši kompletní nabídku a ušetřete čas díky rychlým objednávkám na ${link}`,
+    signPreparedBy: 'Vypracoval',
+    signClientAcceptance: 'Akceptace klienta',
+  },
+  de: {
+    defaultOfferTitle: 'Preisangebot',
+    offerNumberLabel: 'Angebotsnr.: ',
+    dateLabel: 'Datum: ',
+    preparedByLabel: 'Erstellt von: ',
+    recipientTitle: 'Empfänger',
+    companyLabel: 'Firma:',
+    personLabel: 'Kontakt:',
+    addressLabel: 'Adresse:',
+    taxIdLabel: 'USt-ID:',
+    sapIdLabel: 'SAP ID:',
+    phoneLabel: 'Telefon:',
+    emailLabel: 'Email:',
+    summaryTitle: 'Zusammenfassung',
+    itemsLabel: 'Positionen:',
+    totalTonsLabel: 'Gesamt t:',
+    valueLabel: 'Wert:',
+    typesLabel: 'Typen:',
+    colNo: 'Nr.',
+    colDesc: 'Güte / Beschreibung',
+    colType: 'Typ',
+    colThickness: 'Dicke mm',
+    colWidth: 'Breite mm',
+    colLength: 'Länge mm',
+    colQty: 'Menge t',
+    colPrice: 'Preis',
+    colValue: 'Wert',
+    colNotes: 'Hinweise',
+    coilSuffix: '(COIL)',
+    totalRowLabel: 'GESAMT:',
+    termsTitle: 'Bedingungen',
+    invoiceNote: 'Rechnungsstellung auf Basis des Bruttogewichts',
+    packagingNote: (description) => `Verpackung: ${description}`,
+    quoteValidityPeriod: (hours) => `${formatValidityPeriod(hours, 'de')} ab Angebotsdatum`,
+    quoteValidityNote: (hours) => `Angebotsgültigkeit: ${formatValidityPeriod(hours, 'de')} ab Angebotsdatum`,
+    priceValidityNote: (period) => `Der Preis gilt für Lieferungen in: ${period}`,
+    deliveryTermsNote: (term, place) => deliveryTermsLine('Lieferbedingungen', 'Selbstabholung', term, place),
+    paymentTermDaysNote: (days) => `Zahlungsbedingungen: ${days} Tage ab Rechnungsdatum`,
+    paymentPrepaymentNote: 'Zahlungsbedingungen: Vorkasse',
+    paymentNote: 'Zahlungsbedingungen: nach individueller Vereinbarung',
+    minQuantityNote: 'Mindestbestellmenge: 3 Tonnen pro Position oder nach gesonderter Vereinbarung',
+    toleranceNote: 'Toleranz der Auftragsausführung +/- 10 %',
+    certificateNote: (certificate) => `Prüfbescheinigung: ${certificate}`,
+    orderDetailsNote: 'Genaue Mengen, Termine und Bedingungen der Auftragsausführung nach gesonderter Vereinbarung',
+    otherTermsTitle: 'Weitere Bedingungen',
+    owsIntro: (link) => `Integraler Bestandteil des Angebots sind die Allgemeinen Verkaufsbedingungen (AVB), abrufbar unter ${link}`,
+    owsAcceptance:
+      'Mit der Bestellung bestätigt der Kunde, die AVB gelesen und akzeptiert zu haben.',
+    otherTerms: [
+      'Dies ist ein Demo-Angebot. Die Geschäftsbedingungen sind Platzhalter und stellen kein verbindliches Angebot dar; eine Bestellung erfordert die Bestätigung von Preis, Verfügbarkeit und Liefertermin.',
+    ],
+    personalDataNote: (link) => `Die Grundsätze der Verarbeitung personenbezogener Daten finden Sie unter ${link}`,
+    orderOnlineTitle: 'Online bestellen 24/7',
+    orderOnlineNote: (link) => `Entdecken Sie unser gesamtes Angebot und sparen Sie Zeit mit schnellen Bestellungen auf ${link}`,
+    signPreparedBy: 'Erstellt von',
+    signClientAcceptance: 'Kundenakzeptanz',
+  },
+};

@@ -1,0 +1,96 @@
+/* SteelQuote brand layer. A neutral steel-blue / graphite skin applied as an overlay on top of
+   globals.css: light mode for html without .dark, dark mode for html.dark (set by
+   lib/theme-context). The components keep their classes, this file re-skins them. Inline cssVars
+   from lib/themeVars.ts are overridden through the [style*="--bg"] selectors, hence the
+   !important on the tokens. Text colours below meet WCAG AA (4.5:1) on their backgrounds. */
+
+/* Inter (SIL Open Font License 1.1, see public/brand/fonts/OFL.txt), full Latin incl. latin-ext. */
+@font-face { font-family: 'Inter'; src: url(/brand/fonts/Inter-Regular.woff2) format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Inter'; src: url(/brand/fonts/Inter-Italic.woff2) format('woff2'); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: 'Inter'; src: url(/brand/fonts/Inter-SemiBold.woff2) format('woff2'); font-weight: 500 700; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Inter'; src: url(/brand/fonts/Inter-SemiBoldItalic.woff2) format('woff2'); font-weight: 500 700; font-style: italic; font-display: swap; }
+
+/* ─── Shared brand layer ─── */
+:root {
+  --brand-graphite: #1F3A56; --brand-steel: #1F5F8B; --brand-steel-light: #2F6F98;
+  --brand-gradient: linear-gradient(110deg, #1F3A56 0%, #1F5F8B 55%, #2F6F98 100%);
+}
+*, body, input, select, button, textarea { font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif !important; }
+.font-mono, [class*="font-mono"], input[type=number], td, th { font-variant-numeric: tabular-nums lining-nums; }
+
+/* Logo swap: the "SSC" gradient tile becomes the SteelQuote wordmark */
+[class*="from-[#3b8ef5]"][class*="to-[#e8a020]"] {
+  background: var(--logo) left center / contain no-repeat !important;
+  /* Sized from the SVG viewBox (558x236): at 40px the wordmark caps were ~8px and the "A" smeared */
+  height: 52px !important; width: auto !important; aspect-ratio: 558 / 236; color: transparent !important; font-size: 0 !important;
+  border-radius: 0 !important; flex-shrink: 0;
+}
+[class*="from-[#3b8ef5]"][class*="to-[#e8a020]"] * { display: none; }
+/* Theme-wide radius overrides must never clip the logo artwork */
+[class*="from-[#3b8ef5]"][class*="to-[#e8a020]"][class*="rounded-"] { border-radius: 0 !important; }
+
+/* Hardcoded blue -> brand accent */
+[class*="text-[#3b8ef5]"] { color: var(--accent) !important; }
+[class*="border-[#3b8ef5]"] { border-color: var(--accent) !important; }
+[class*="bg-[rgba(59,142,245,0.08)]"], [class*="bg-[rgba(59,142,245,0.1)]"] { background-color: var(--accent-tint) !important; }
+[class*="bg-[rgba(59,142,245,0.12)]"], [class*="bg-[rgba(59,142,245,0.15)]"] { background-color: var(--accent-tint-strong) !important; }
+[class*="focus:border-[#3b8ef5]"]:focus { border-color: var(--accent) !important; }
+/* Primary (formerly amber) CTA -> brand gradient */
+[class*="from-[#e8a020]"][class*="to-[#f0c040]"] { background: var(--brand-gradient) !important; color: #fff !important; letter-spacing: .06em; }
+/* Login header: stack logo above the title so the wider logo never squeezes it */
+[class*="bg-[#1e2333]"] > div:first-child > div:first-child { flex-direction: column; align-items: flex-start; gap: 14px; }
+[class*="bg-[#1e2333]"] [class*="from-[#3b8ef5]"] { height: 60px !important; }
+/* Inline-style and class blues inside the calculator -> brand accent */
+[style*="59,142,245"], [style*="59, 142, 245"] { background-color: var(--accent-tint-strong) !important; border-color: var(--accent) !important; color: var(--accent) !important; }
+.toggle-btn.active-toggle, .type-btn.active-cr, .grade-option:hover { background: var(--accent-tint-strong) !important; }
+[class*="from-[#3b8ef5]"][class*="to-[#5fa8ff]"] { background: var(--brand-gradient) !important; }
+[class*="shadow-[0_0_12px_rgba(59,142,245"] { box-shadow: 0 0 12px var(--accent-tint-strong) !important; }
+[class*="border-[#9aa4c4]"] { border-color: var(--border-hi) !important; }
+[class*="text-[#7db4f8]"] { color: var(--accent) !important; opacity: .75; }
+/* Login: language flags pinned top-right so the title gets the full card width */
+[class*="bg-[#1e2333]"] { position: relative; }
+[class*="bg-[#1e2333]"] > div:first-child > div:last-child { position: absolute; top: 32px; right: 32px; }
+
+/* ─── Light mode: cool grey wash behind frosted white cards, steel-blue accents ─── */
+html:not(.dark), html:not(.dark) [style*="--bg"] {
+  --logo: url(/brand/logo-color.svg) !important;
+  --bg: transparent !important; --bg-panel: rgba(255,255,255,.6) !important; --bg-card: rgba(255,255,255,.86) !important; --bg-input: rgba(255,255,255,.94) !important;
+  --border: rgba(31,58,86,.14) !important; --border-hi: rgba(31,58,86,.34) !important;
+  --accent-cr: var(--accent) !important; --accent: #1F5F8B !important; --accent-light: #2C6E9C !important;
+  --accent-tint: rgba(31,95,139,.07) !important; --accent-tint-strong: rgba(31,95,139,.13) !important;
+  --accent-sum: #163E5C !important; --text-primary: #1A2230 !important; --text-secondary: #46505E !important; --text-muted: #5F6B7A !important; --text-value: #1A2230 !important;
+}
+html:not(.dark), html:not(.dark) body {
+  background: radial-gradient(900px 600px at 0% 0%, #dfe7f0 0%, transparent 60%), radial-gradient(900px 700px at 100% 10%, #e6ebf1 0%, transparent 60%), radial-gradient(900px 700px at 50% 100%, #e2e8ee 0%, transparent 60%), #f3f5f8 !important;
+  background-attachment: fixed !important;
+}
+html:not(.dark) .bg-card, html:not(.dark) .bg-panel { backdrop-filter: blur(14px); box-shadow: 0 10px 30px -18px rgba(31,58,86,.35); }
+/* Excludes the logo tile: this rule out-specifies its radius reset and would clip the artwork */
+html:not(.dark) [class*="rounded-"]:not(.rounded-full):not([class*="to-[#e8a020]"]) { border-radius: 14px !important; }
+html:not(.dark) nav a[class*="border-[#3b8ef5]"] { background: var(--brand-gradient) !important; border-color: transparent !important; color: #fff !important; }
+html:not(.dark) .min-h-screen[class*="bg-[#0f1117]"] { background: radial-gradient(700px 500px at 10% 10%, #d6e1ec 0%, transparent 60%), radial-gradient(800px 600px at 95% 90%, #dde4ec 0%, transparent 60%), #f3f5f8 !important; }
+html:not(.dark) [class*="bg-[#1e2333]"] { background: rgba(255,255,255,.8) !important; backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,.9) !important; border-radius: 24px !important; box-shadow: 0 30px 70px -30px rgba(31,58,86,.45) !important; }
+html:not(.dark) [class*="text-[#e8ecf5]"] { color: #1A2230 !important; }
+html:not(.dark) [class*="text-[#7b88aa]"] { color: #46505E !important; }
+html:not(.dark) [class*="text-[#4a536b]"] { color: #5F6B7A !important; }
+html:not(.dark) [class*="bg-[#141720]"] { background: #fff !important; border-color: rgba(31,58,86,.15) !important; color: #1A2230 !important; border-radius: 12px !important; }
+html:not(.dark) [class*="from-[#e8a020]"][class*="to-[#f0c040]"] { border-radius: 12px !important; }
+
+/* ─── Dark mode: graphite surfaces, light steel-blue accents, white wordmark ─── */
+html.dark, html.dark [style*="--bg"] {
+  --logo: url(/brand/logo-white.svg) !important;
+  --brand-gradient: linear-gradient(110deg, #1F5F8B 0%, #2F6F98 100%);
+  --bg: #0F1318 !important; --bg-panel: #151A21 !important; --bg-card: #1B212A !important; --bg-input: #12171D !important;
+  --border: #2A323D !important; --border-hi: #46525F !important;
+  --accent-cr: var(--accent) !important; --accent: #6FA8D6 !important; --accent-light: #8DBBE0 !important;
+  --accent-tint: rgba(111,168,214,.09) !important; --accent-tint-strong: rgba(111,168,214,.16) !important;
+  --accent-sum: #9CC3E4 !important; --text-primary: #EEF2F6 !important; --text-secondary: #AEB8C4 !important; --text-muted: #8A96A6 !important; --text-value: #ffffff !important;
+}
+html.dark body { background: radial-gradient(1200px 500px at 100% -10%, rgba(47,111,152,.18), transparent 60%), var(--bg) !important; background-attachment: fixed !important; }
+html.dark nav a[class*="border-[#3b8ef5]"] { background: var(--brand-gradient) !important; border-color: transparent !important; color: #fff !important; }
+html.dark .min-h-screen[class*="bg-[#0f1117]"] { background: radial-gradient(900px 600px at 100% 0%, rgba(47,111,152,.22), transparent 65%), #0F1318 !important; }
+html.dark [class*="bg-[#1e2333]"] { background: #1B212A !important; border-color: #2A323D !important; box-shadow: 0 30px 80px -20px rgba(0,0,0,.7) !important; border-radius: 16px !important; }
+html.dark [class*="text-[#e8ecf5]"] { color: #EEF2F6 !important; }
+html.dark [class*="text-[#7b88aa]"] { color: #AEB8C4 !important; }
+html.dark [class*="text-[#4a536b]"] { color: #8A96A6 !important; }
+html.dark [class*="bg-[#141720]"] { background: #12171D !important; border-color: #2A323D !important; }
