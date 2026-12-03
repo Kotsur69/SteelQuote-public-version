@@ -3,15 +3,19 @@ import type { Browser } from 'puppeteer-core';
 import { PdfRenderError } from './errors';
 import { PDF_MARGIN } from './pageOptions';
 
-const MAX_CONCURRENT_RENDERS = 3;
+// Serverless hosts (Vercel) have no system Chrome: there we use the packaged serverless build,
+// one render at a time, because it runs single-process inside a small function.
+const SERVERLESS_CHROMIUM = process.env.VERCEL === '1' || process.env.PDF_CHROMIUM === 'serverless';
+const MAX_CONCURRENT_RENDERS = SERVERLESS_CHROMIUM ? 1 : 3;
 const MAX_QUEUED_RENDERS = 30;
 const RENDER_TIMEOUT_MS = 30_000;
 // A 60-item offer is well under 1 MB including the embedded fonts, so this only stops abuse.
 const MAX_HTML_BYTES = 8 * 1024 * 1024;
 // Chromium does not get the server's secrets (DATABASE_URL, JWT_SECRET...), only what it needs to
 // run: paths and temp dirs on Linux and Windows, plus font configuration.
+// LD_LIBRARY_PATH: the serverless Chromium build points it at its bundled shared libraries.
 const CHROME_ENV_KEYS = [
-  'PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'FONTCONFIG_PATH', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME',
+  'PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'FONTCONFIG_PATH', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'LD_LIBRARY_PATH',
   'SystemRoot', 'windir', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramFiles', 'ProgramFiles(x86)',
 ] as const;
 
@@ -34,7 +38,24 @@ interface RendererState {
 const holder = globalThis as typeof globalThis & { __pdfLocalRenderer?: RendererState };
 const state: RendererState = (holder.__pdfLocalRenderer ??= { browser: null, active: 0, waiting: [] });
 
+async function launchServerlessBrowser(): Promise<Browser> {
+  const [{ default: puppeteer }, { default: chromium }] = await Promise.all([
+    import('puppeteer-core'),
+    import('@sparticuz/chromium'),
+  ]);
+  // Extracts the binary to /tmp on a cold start and sets LD_LIBRARY_PATH, so read the env after it.
+  const executablePath = await chromium.executablePath();
+  return puppeteer.launch({
+    executablePath,
+    headless: 'shell',
+    pipe: true,
+    env: chromeEnv(),
+    args: chromium.args,
+  });
+}
+
 async function launchBrowser(): Promise<Browser> {
+  if (SERVERLESS_CHROMIUM) return launchServerlessBrowser();
   const executablePath = process.env.PDF_CHROME_PATH;
   if (!executablePath) {
     console.error('PDF rendering needs PDF_CHROME_PATH (path to a Chrome/Chromium binary)');

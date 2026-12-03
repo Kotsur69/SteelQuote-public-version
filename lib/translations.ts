@@ -152,6 +152,16 @@ export interface Translations {
     loginError: string;
     connectionError: string;
     copyright: string;
+    // Demo edition only (NEXT_PUBLIC_DEMO_MODE=true)
+    guestButton: string;
+    guestHint: string;
+    guestError: string;
+  };
+
+  // Demo edition: banner shown while browsing as the read-only guest
+  demo: {
+    guestBanner: string;
+    changesDisabled: string;
   };
 
   // Android PWA install banner (login screen only)
@@ -1027,6 +1037,14 @@ export const pl: Translations = {
     loginError: 'Błąd logowania',
     connectionError: 'Błąd połączenia z serwerem',
     copyright: '© 2025 · SteelQuote',
+    guestButton: 'Zaloguj jako gość',
+    guestHint: 'Demo tylko do odczytu - możesz przeglądać całą aplikację, ale zmiany nie są zapisywane.',
+    guestError: 'Nie udało się zalogować jako gość',
+  },
+
+  demo: {
+    guestBanner: 'Tryb demo - przeglądasz jako gość; zmiany nie są zapisywane',
+    changesDisabled: 'Tryb demo: zmiany są wyłączone dla gości',
   },
 
   pwaInstall: {
@@ -1887,6 +1905,14 @@ export const en: Translations = {
     loginError: 'Login error',
     connectionError: 'Server connection error',
     copyright: '© 2025 · SteelQuote',
+    guestButton: 'Log in as guest',
+    guestHint: 'Read-only demo - browse the whole app; changes are not saved.',
+    guestError: 'Guest login failed',
+  },
+
+  demo: {
+    guestBanner: 'Demo mode - you are browsing as a guest; changes are not saved',
+    changesDisabled: 'Demo mode: changes are disabled for guests',
   },
 
   pwaInstall: {
@@ -2746,6 +2772,14 @@ export const cs: Translations = {
     loginError: 'Chyba přihlášení',
     connectionError: 'Chyba připojení k serveru',
     copyright: '© 2025 · Kalkulačka příplatků za ocel',
+    guestButton: 'Přihlásit se jako host',
+    guestHint: 'Demo pouze pro čtení - můžete procházet celou aplikaci, ale změny se neukládají.',
+    guestError: 'Přihlášení hosta se nezdařilo',
+  },
+
+  demo: {
+    guestBanner: 'Demo režim - prohlížíte jako host; změny se neukládají',
+    changesDisabled: 'Demo režim: změny jsou pro hosty vypnuté',
   },
 
   pwaInstall: {
@@ -3605,6 +3639,14 @@ export const de: Translations = {
     loginError: 'Anmeldefehler',
     connectionError: 'Fehler bei der Serververbindung',
     copyright: '© 2025 · Stahlzuschlagsrechner',
+    guestButton: 'Als Gast anmelden',
+    guestHint: 'Schreibgeschützte Demo - Sie können die ganze App ansehen, Änderungen werden nicht gespeichert.',
+    guestError: 'Gast-Anmeldung fehlgeschlagen',
+  },
+
+  demo: {
+    guestBanner: 'Demo-Modus - Sie sind als Gast angemeldet; Änderungen werden nicht gespeichert',
+    changesDisabled: 'Demo-Modus: Änderungen sind für Gäste deaktiviert',
   },
 
   pwaInstall: {

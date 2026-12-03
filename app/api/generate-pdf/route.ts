@@ -16,6 +16,10 @@ import { readSendFlowEnabled } from '@/lib/emailTemplatesDb';
 import { offerPdfFileName } from '@/lib/pdfFileName';
 
 export const dynamic = 'force-dynamic';
+// A cold start unpacks Chromium before rendering; give serverless hosts room for it.
+export const maxDuration = 60;
+// Real offers stay far below this; it stops oversized payloads from tying up Chromium.
+const MAX_PDF_ITEMS = 100;
 
 interface SavedOfferMeta {
   creatorEmail: string | null;
@@ -67,6 +71,9 @@ export async function POST(request: Request) {
     const { items, clientInfo, offerDate, currency, eurPlnRate, language, validFrom, validTo, paymentTermDays, quoteValidityHours, offerTerms, offerId } = await request.json();
     if (!items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: 'No items provided' }, { status: 400 });
+    }
+    if (items.length > MAX_PDF_ITEMS) {
+      return NextResponse.json({ error: `Too many items (max ${MAX_PDF_ITEMS})` }, { status: 400 });
     }
 
     const offer = await requestedOffer(session, offerId);

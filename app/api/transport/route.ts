@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { requireAccess, requireSuperuser } from '@/lib/access/context';
+import { getSession } from '@/lib/auth';
+import { isGuestPayload } from '@/lib/demoGuard';
 import { DEFAULT_ORIGIN_ADDRESS } from '@/lib/transportTariff';
 import {
   addressCacheKey,
@@ -119,9 +121,12 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
+    const isGuest = isGuestPayload(await getSession());
 
     const destAddress = normalizeAddress(body?.destAddress);
-    const originAddress = body?.originAddress
+    // Guests always route from the configured dispatch address, so an anonymous visitor cannot
+    // use the geocoding provider for arbitrary origin lookups.
+    const originAddress = body?.originAddress && !isGuest
       ? normalizeAddress(body.originAddress)
       : normalizeAddress(await readOriginFromSettings());
 
@@ -134,7 +139,10 @@ export async function POST(request: NextRequest) {
     }
 
     const route = await resolveRoute(originAddress, destAddress);
-    await writeCache(originKey, destKey, route);
+    // Demo guests read the cache but never grow it (an anonymous visitor must not write rows).
+    if (!isGuest) {
+      await writeCache(originKey, destKey, route);
+    }
 
     return NextResponse.json({
       distanceKm: route.distanceKm,

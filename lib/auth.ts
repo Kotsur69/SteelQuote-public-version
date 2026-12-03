@@ -12,6 +12,8 @@ export interface SessionPayload {
   userId: number;
   su: boolean;
   ap?: boolean;
+  /** Read-only demo session (lib/demoGuard.ts). Only /api/auth/guest ever sets it. */
+  guest?: boolean;
   [key: string]: unknown;
 }
 

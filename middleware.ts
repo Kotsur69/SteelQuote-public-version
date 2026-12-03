@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
 import { JWT_SECRET_BYTES as secret } from './lib/jwtSecret';
 import { homePathFor } from './lib/homePath';
+import { GUEST_READ_ONLY_MESSAGE, isGuestPayload, isGuestRequestAllowed, isMutatingMethod } from './lib/demoGuard';
 
 // Methods that change state. Cookies are SameSite=Lax; on top of that a state-changing API
 // call must come from this origin (CSRF defence in depth).
@@ -26,9 +27,32 @@ function crossOrigin(request: NextRequest): boolean {
   }
 }
 
+/**
+ * Demo guest sessions are read-only. Only state-changing requests with a session cookie are
+ * checked, so GETs and normal users' requests take the same path as before. A token that fails
+ * verification is left to the route handlers (they answer 401 as they always did).
+ */
+async function guestWriteRejected(request: NextRequest, token: string | undefined): Promise<boolean> {
+  if (!token || !isMutatingMethod(request.method)) return false;
+  try {
+    const { payload } = await jwtVerify(token, secret);
+    return !isGuestRequestAllowed({
+      method: request.method,
+      pathname: request.nextUrl.pathname,
+      isGuest: isGuestPayload(payload),
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function middleware(request: NextRequest) {
   const token = request.cookies.get('auth-token')?.value;
   const { pathname } = request.nextUrl;
+
+  if (await guestWriteRejected(request, token)) {
+    return NextResponse.json({ error: GUEST_READ_ONLY_MESSAGE }, { status: 403 });
+  }
 
   if (pathname.startsWith('/api/')) {
     if (MUTATING.has(request.method) && crossOrigin(request)) {

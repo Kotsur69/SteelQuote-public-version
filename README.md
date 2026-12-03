@@ -8,6 +8,10 @@ by the company's own rules, and the client gets a clean PDF in their language.
 > distributor (version 2.3). The brand, price lists, commercial terms and all data here are
 > made up for demonstration. The code, architecture and features are the real thing.
 
+**Live demo: [steelquote-demo.vercel.app](https://steelquote-demo.vercel.app)** - click
+**Log in as guest** to browse every panel with a year of generated demo activity. The guest is
+read-only: everything is visible, nothing can be changed.
+
 ![Calculator, dark theme](docs/screenshots/calculator-dark.png)
 
 ## The problem it solves
@@ -67,12 +71,29 @@ SteelQuote replaces that with one system:
 - Four languages, light and dark themes, a high-contrast mode for small or older screens
 - Installable as a PWA on Android
 
+## Screenshots
+
+**Analytics** - KPIs with period comparison, tonnage over time by steel type, backwards base
+price, win/loss and lost-reason breakdowns:
+
+![Analytics KPIs](docs/screenshots/analytics.png)
+![Analytics charts](docs/screenshots/analytics-charts.png)
+![Analytics breakdown](docs/screenshots/analytics-breakdown.png)
+
+**Organisation** - the approval hierarchy as a pyramid (click a person to trace their chain),
+and the roles, permissions and hierarchy levels behind it:
+
+![Hierarchy pyramid](docs/screenshots/hierarchy-pyramid.png)
+![Roles and levels](docs/screenshots/roles-levels.png)
+
 | | |
 |---|---|
+| ![Admin dashboard](docs/screenshots/admin-dashboard.png) | ![Settings](docs/screenshots/settings.png) |
+| Admin dashboard | Settings: exchange rate, base price per steel type and quarter |
 | ![Price book](docs/screenshots/price-book.png) | ![Offer PDF](docs/screenshots/offer-pdf.png) |
-| Surcharge price book, edited by the admin | Generated PDF offer (demo company) |
+| Surcharge price book, edited by the admin | PDF offer, rendered on the live demo |
 | ![Calculator, light theme](docs/screenshots/calculator-light.png) | ![Login](docs/screenshots/login.png) |
-| Calculator, light theme | Login, four languages |
+| Calculator, light theme | Demo login, four languages |
 
 ## Tech stack
 
@@ -83,7 +104,7 @@ SteelQuote replaces that with one system:
 | Data | PostgreSQL 16 through `node-postgres` with plain SQL; 38 ordered, idempotent SQL migrations |
 | Auth | JWT sessions (`jsonwebtoken`) with `bcryptjs` password hashes; roles and scopes enforced server-side |
 | PDF | HTML template -> headless Chromium (`puppeteer-core`), one shared browser, bounded concurrency |
-| Tests | Vitest, 400+ tests covering pricing, rounding, approval rules, visibility, versioning and PDF |
+| Tests | Vitest, 410+ tests covering pricing, rounding, approval rules, visibility, versioning, demo guard and PDF |
 
 ## Running it locally
 
@@ -116,13 +137,33 @@ npm test         # unit and integration tests
 npm run build    # production build
 ```
 
+Optional: `npx tsx scripts/demo-data.ts` fills the database with a year of realistic, fictional
+activity (40 clients, 280 offers with versions, approvals, wins and losses), priced with the
+app's own pricing engine.
+
+## Demo mode
+
+`DEMO_MODE=true` (server) and `NEXT_PUBLIC_DEMO_MODE=true` (client) turn an instance into a
+public demo:
+
+- the login page offers only **Log in as guest**; password login is switched off on the server
+- the guest sees every panel at administrator level, but every write request is refused in the
+  middleware with HTTP 403, decided from a signed claim in the session token
+- a banner on every page says changes are not saved
+
+Without the flags none of this exists and the app behaves as the production version.
+
 ## Deployment
 
 It runs as a standard Node.js server next to PostgreSQL and a Chromium binary, so it fits any
-Linux host or container platform. The production setup being rolled out is Docker Compose (app,
-PostgreSQL, Caddy for HTTPS) on a small Linux VM, with image builds in CI and a one-command
-deploy that backs up the database, applies new migrations, health-checks the new version and
-rolls back automatically if it fails.
+Linux host, container platform or serverless host:
+
+- **The live demo** runs on Vercel with a Neon PostgreSQL database. PDFs are rendered by a
+  serverless Chromium build (`@sparticuz/chromium`), picked automatically on Vercel.
+- **The production setup being rolled out** is Docker Compose (app, PostgreSQL, Caddy for HTTPS)
+  on a small Linux VM, with image builds in CI and a one-command deploy that backs up the
+  database, applies new migrations, health-checks the new version and rolls back automatically
+  if it fails.
 
 ## About
 

@@ -4,8 +4,14 @@ import pool from '@/lib/db';
 import { createToken } from '@/lib/auth';
 import { isApproverAnywhere, loadAccessContext } from '@/lib/access/context';
 import { homePathFor } from '@/lib/homePath';
+import { isDemoMode } from '@/lib/demoGuard';
 
 export async function POST(request: NextRequest) {
+  // The public demo has only the guest login: the demo accounts' passwords are published in the
+  // README, so password login must not exist there at all.
+  if (isDemoMode()) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  }
   try {
     const { email, password } = await request.json();
 

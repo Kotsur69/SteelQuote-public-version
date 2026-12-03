@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAccess, toAccessSummary } from '@/lib/access/context';
+import { getSession } from '@/lib/auth';
+import { isGuestPayload } from '@/lib/demoGuard';
 
 // Per-request (reads the session cookie); never prerendered at build time.
 export const dynamic = 'force-dynamic';
@@ -11,9 +13,12 @@ export async function GET() {
     const auth = await requireAccess();
     if ('error' in auth) return auth.error;
     const access = toAccessSummary(auth.ctx);
+    // `guest` is added only for demo guest sessions, so normal responses stay as they were.
+    const guest = isGuestPayload(await getSession()) ? { guest: true } : {};
     return NextResponse.json({
       user: { id: access.userId, email: access.email, fullName: access.fullName },
       access,
+      ...guest,
     });
   } catch (error) {
     console.error('Error fetching current user:', error);

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { ACTIVE_FLOW_COOKIE, requireAccess } from '@/lib/access/context';
+import { getSession } from '@/lib/auth';
+import { isGuestPayload } from '@/lib/demoGuard';
 
 const COOKIE_MAX_AGE_S = 60 * 60 * 24 * 30;
 
@@ -19,7 +21,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Brak dostępu do tego flow' }, { status: 403 });
     }
 
-    await pool.query(`UPDATE users SET last_flow_id = $1 WHERE id = $2`, [flowId, ctx.userId]);
+    // A demo guest session only switches its own browser's cookie; the shared guest row stays.
+    if (!isGuestPayload(await getSession())) {
+      await pool.query(`UPDATE users SET last_flow_id = $1 WHERE id = $2`, [flowId, ctx.userId]);
+    }
 
     const response = NextResponse.json({ activeFlowId: flowId });
     response.cookies.set(ACTIVE_FLOW_COOKIE, String(flowId), {

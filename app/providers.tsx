@@ -5,6 +5,7 @@ import { LangProvider } from '@/lib/lang-context';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import { CurrencyProvider } from '@/contexts/CurrencyContext';
 import { UnsavedGuardProvider } from '@/lib/unsavedGuard';
+import DemoGuestBanner from '@/components/DemoGuestBanner';
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
@@ -16,6 +17,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
         <LanguageProvider>
           <CurrencyProvider>
             <UnsavedGuardProvider>
+              <DemoGuestBanner />
               {children}
             </UnsavedGuardProvider>
           </CurrencyProvider>
